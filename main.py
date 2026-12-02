@@ -99,6 +99,29 @@ async def supabase_request(method, url, body=None):
     return json.loads(str(response))
 
 
+async def fetch_leaderboard(game):
+    if sys.platform not in ("emscripten", "wasi"):
+        game.leaderboard_status = "Bảng xếp hạng chỉ dùng trên bản web."
+        return
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        game.leaderboard_status = "Chưa cấu hình Supabase."
+        return
+
+    game.leaderboard_status = "Đang tải bảng xếp hạng..."
+    url = SUPABASE_URL.rstrip("/") + "/rest/v1/leaderboard_scores"
+    result = await supabase_request(
+        "GET",
+        url + "?select=nickname,score&order=score.desc,created_at.asc&limit=10",
+    )
+    if result["status"] != 200:
+        game.leaderboard_status = "Không tải được bảng xếp hạng (HTTP {}).".format(result["status"])
+        print("Supabase leaderboard request failed:", result["status"], result["body"])
+        return
+
+    game.leaderboard_rows = json.loads(result["body"])
+    game.leaderboard_status = ""
+
+
 async def submit_score_and_load_leaderboard(game):
     if sys.platform not in ("emscripten", "wasi"):
         game.leaderboard_status = "Bảng xếp hạng chỉ dùng trên bản web."
@@ -125,18 +148,7 @@ async def submit_score_and_load_leaderboard(game):
         print("Supabase submit failed:", result["status"], result["body"])
         return
 
-    game.leaderboard_status = "Đang tải bảng xếp hạng..."
-    result = await supabase_request(
-        "GET",
-        base_url + "?select=nickname,score&order=score.desc,created_at.asc&limit=10",
-    )
-    if result["status"] != 200:
-        game.leaderboard_status = "Không tải được bảng xếp hạng (HTTP {}).".format(result["status"])
-        print("Supabase leaderboard request failed:", result["status"], result["body"])
-        return
-
-    game.leaderboard_rows = json.loads(result["body"])
-    game.leaderboard_status = ""
+    await fetch_leaderboard(game)
 
 
 class Tile:
@@ -239,6 +251,10 @@ class Game2048:
         self.is_animating = False
         self.hint_direction = None
         self.hint_rect = pygame.Rect(0, 0, 0, 0)
+        self.leaderboard_button_rect = pygame.Rect(170, 30, 175, 55)
+        self.leaderboard_panel_rect = pygame.Rect(0, 0, 0, 0)
+        self.leaderboard_close_rect = pygame.Rect(0, 0, 0, 0)
+        self.leaderboard_open = False
         self.leaderboard_requested = False
         self.leaderboard_status = ""
         self.leaderboard_rows = []
@@ -250,6 +266,7 @@ class Game2048:
         self.game_over = False
         self.is_animating = False
         self.hint_direction = None
+        self.leaderboard_open = False
         self.leaderboard_requested = False
         self.leaderboard_status = ""
         self.leaderboard_rows = []
@@ -271,6 +288,13 @@ class Game2048:
         # Vẽ Tiêu đề "2048"
         title_surf = FONT_TITLE.render("2048", True, COLOR_TEXT_DARK)
         screen.blit(title_surf, (GRID_PADDING + GAP, 30))
+
+        pygame.draw.rect(screen, COLOR_GRID, self.leaderboard_button_rect, border_radius=5)
+        leaderboard_button_surf = FONT_INSTRUCTION.render("Bảng xếp hạng", True, COLOR_TEXT_LIGHT)
+        leaderboard_button_rect = leaderboard_button_surf.get_rect(
+            center=self.leaderboard_button_rect.center
+        )
+        screen.blit(leaderboard_button_surf, leaderboard_button_rect)
         
         # Vẽ bảng điểm (Score Box)
         score_box_w = 120
@@ -582,6 +606,70 @@ class Game2048:
             ins_rect = ins_surf.get_rect(center=(WIDTH // 2, HEIGHT - 22))
             screen.blit(ins_surf, ins_rect)
 
+        if self.leaderboard_open:
+            self.draw_leaderboard_overlay()
+
+    def draw_leaderboard_overlay(self):
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((40, 38, 34, 190))
+        screen.blit(overlay, (0, 0))
+
+        self.leaderboard_panel_rect = pygame.Rect(24, 56, WIDTH - 48, HEIGHT - 112)
+        pygame.draw.rect(screen, COLOR_BG, self.leaderboard_panel_rect, border_radius=8)
+
+        title_surf = FONT_SCORE_VAL.render("BẢNG XẾP HẠNG TOP 10", True, COLOR_TEXT_DARK)
+        title_rect = title_surf.get_rect(
+            center=(WIDTH // 2, self.leaderboard_panel_rect.top + 38)
+        )
+        screen.blit(title_surf, title_rect)
+
+        self.leaderboard_close_rect = pygame.Rect(
+            self.leaderboard_panel_rect.right - 45,
+            self.leaderboard_panel_rect.top + 12,
+            32,
+            32,
+        )
+        pygame.draw.rect(screen, COLOR_GRID, self.leaderboard_close_rect, border_radius=5)
+        close_surf = FONT_INSTRUCTION.render("X", True, COLOR_TEXT_LIGHT)
+        screen.blit(close_surf, close_surf.get_rect(center=self.leaderboard_close_rect.center))
+
+        if self.leaderboard_status:
+            status_surf = FONT_INSTRUCTION.render(self.leaderboard_status, True, COLOR_TEXT_DARK)
+            status_rect = status_surf.get_rect(
+                center=(WIDTH // 2, self.leaderboard_panel_rect.top + 100)
+            )
+            screen.blit(status_surf, status_rect)
+        elif not self.leaderboard_rows:
+            empty_surf = FONT_INSTRUCTION.render("Chưa có điểm nào được ghi nhận.", True, COLOR_TEXT_DARK)
+            empty_rect = empty_surf.get_rect(
+                center=(WIDTH // 2, self.leaderboard_panel_rect.top + 100)
+            )
+            screen.blit(empty_surf, empty_rect)
+        else:
+            for rank, entry in enumerate(self.leaderboard_rows[:10], start=1):
+                nickname = str(entry.get("nickname", "Khách"))[:20]
+                score = str(entry.get("score", 0))
+                row_y = self.leaderboard_panel_rect.top + 88 + (rank - 1) * 30
+
+                name_surf = FONT_LEADERBOARD.render(
+                    "{}. {}".format(rank, nickname), True, COLOR_TEXT_DARK
+                )
+                screen.blit(name_surf, (self.leaderboard_panel_rect.left + 28, row_y))
+
+                score_surf = FONT_LEADERBOARD.render(score, True, COLOR_TEXT_DARK)
+                score_rect = score_surf.get_rect(
+                    midright=(self.leaderboard_panel_rect.right - 28, row_y + 12)
+                )
+                screen.blit(score_surf, score_rect)
+
+        instruction_surf = FONT_INSTRUCTION.render(
+            "Chạm X hoặc bên ngoài bảng để đóng", True, COLOR_TEXT_DARK
+        )
+        instruction_rect = instruction_surf.get_rect(
+            center=(WIDTH // 2, self.leaderboard_panel_rect.bottom - 24)
+        )
+        screen.blit(instruction_surf, instruction_rect)
+
 
 async def main():
     game = Game2048()
@@ -589,6 +677,10 @@ async def main():
     pointer_start = None
     if sys.platform in ("emscripten", "wasi"):
         platform.window.eval(SUPABASE_FETCH_JS)
+
+    def open_leaderboard():
+        game.leaderboard_open = True
+        asyncio.create_task(fetch_leaderboard(game))
 
     def finish_pointer(pos):
         nonlocal pointer_start
@@ -600,7 +692,18 @@ async def main():
         dx = pos[0] - start[0]
         dy = pos[1] - start[1]
 
+        if game.leaderboard_open:
+            if (
+                game.leaderboard_close_rect.collidepoint(pos)
+                or not game.leaderboard_panel_rect.collidepoint(pos)
+            ):
+                game.leaderboard_open = False
+            return
+
         if max(abs(dx), abs(dy)) < 35:
+            if game.leaderboard_button_rect.collidepoint(pos):
+                open_leaderboard()
+                return
             if game.game_over:
                 game.reset_game()
             elif game.hint_rect.inflate(24, 16).collidepoint(pos):
@@ -632,7 +735,12 @@ async def main():
             elif event.type == pygame.FINGERUP:
                 finish_pointer((int(event.x * WIDTH), int(event.y * HEIGHT)))
             elif event.type == pygame.KEYDOWN:
-                if game.game_over:
+                if event.key == pygame.K_l and not game.leaderboard_open:
+                    open_leaderboard()
+                elif game.leaderboard_open:
+                    if event.key in (pygame.K_ESCAPE, pygame.K_l):
+                        game.leaderboard_open = False
+                elif game.game_over:
                     if event.key == pygame.K_r:
                         game.reset_game()
                 else:
