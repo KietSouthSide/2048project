@@ -1,4 +1,5 @@
 import asyncio
+import os
 import pygame
 import random
 
@@ -41,14 +42,21 @@ GAP = 25
 GRID_PADDING = 8
 GRID_TOP_OFFSET = 110  # Khoảng trống phía trên cho tiêu đề và điểm số
 
-# Tải Font chữ mặc định hệ thống
-FONT_NAME = "segoeui"
-FONT_TITLE = pygame.font.SysFont(FONT_NAME, 46, bold=True)
-FONT_SCORE_TITLE = pygame.font.SysFont(FONT_NAME, 12, bold=True)
-FONT_SCORE_VAL = pygame.font.SysFont(FONT_NAME, 20, bold=True)
-FONT_GAME_OVER = pygame.font.SysFont(FONT_NAME, 40, bold=True)
-FONT_INSTRUCTION = pygame.font.SysFont(FONT_NAME, 16, bold=False)
-FONT_HINT = pygame.font.SysFont(FONT_NAME, 18, bold=True)
+FONT_PATH = os.path.join(os.path.dirname(__file__), "assets", "NotoSans.ttf")
+
+
+def load_font(size, bold=False):
+    font = pygame.font.Font(FONT_PATH, size)
+    font.set_bold(bold)
+    return font
+
+
+FONT_TITLE = load_font(46, bold=True)
+FONT_SCORE_TITLE = load_font(12, bold=True)
+FONT_SCORE_VAL = load_font(20, bold=True)
+FONT_GAME_OVER = load_font(40, bold=True)
+FONT_INSTRUCTION = load_font(16)
+FONT_HINT = load_font(18, bold=True)
 
 
 class Tile:
@@ -137,7 +145,7 @@ class Tile:
         
         # Chỉnh cỡ chữ tự động dựa trên độ dài của số
         font_size = 36 if self.value < 100 else (30 if self.value < 1000 else 22)
-        font = pygame.font.SysFont(FONT_NAME, font_size, bold=True)
+        font = load_font(font_size, bold=True)
         text_surf = font.render(str(self.value), True, text_color)
         text_rect = text_surf.get_rect(center=(center_x, center_y))
         surface.blit(text_surf, text_rect)
