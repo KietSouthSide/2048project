@@ -330,7 +330,7 @@ class Game2048:
         title_surf = FONT_TITLE.render("2048", True, COLOR_TEXT_DARK)
         screen.blit(title_surf, (GRID_PADDING + GAP, 30))
 
-        pygame.draw.rect(screen, COLOR_GRID, self.leaderboard_button_rect, border_radius=5)
+        pygame.draw.rect(screen, COLOR_GRID, self.leaderboard_button_rect, border_radius=12)
         leaderboard_button_surf = FONT_INSTRUCTION.render("Bảng xếp hạng", True, COLOR_TEXT_LIGHT)
         leaderboard_button_rect = leaderboard_button_surf.get_rect(
             center=self.leaderboard_button_rect.center
@@ -344,7 +344,7 @@ class Game2048:
         score_box_y = 30
         
         score_rect = pygame.Rect(score_box_x, score_box_y, score_box_w, score_box_h)
-        pygame.draw.rect(screen, COLOR_GRID, score_rect, border_radius=5)
+        pygame.draw.rect(screen, COLOR_GRID, score_rect, border_radius=12)
         
         s_title_surf = FONT_SCORE_TITLE.render("SCORE", True, (238, 228, 218))
         s_title_rect = s_title_surf.get_rect(center=(score_box_x + score_box_w // 2, score_box_y + 15))
