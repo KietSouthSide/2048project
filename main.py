@@ -6,6 +6,7 @@ import pygame
 import random
 import sys
 import urllib.parse
+from functools import lru_cache
 from supabase_config import SUPABASE_ANON_KEY, SUPABASE_URL
 
 # Khởi tạo Pygame
@@ -17,7 +18,7 @@ WIDTH, HEIGHT = 520, 620
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("2048")
 clock = pygame.time.Clock()
-FPS = 75
+FPS = 120
 
 # Bảng màu (Classic 2048 Palette)
 COLOR_BG = (250, 248, 239)
@@ -50,10 +51,16 @@ GRID_TOP_OFFSET = 110  # Khoảng trống phía trên cho tiêu đề và điể
 FONT_PATH = os.path.join(os.path.dirname(__file__), "assets", "NotoSans.ttf")
 
 
+@lru_cache(maxsize=32)
 def load_font(size, bold=False):
     font = pygame.font.Font(FONT_PATH, size)
     font.set_bold(bold)
     return font
+
+
+@lru_cache(maxsize=128)
+def render_tile_text(value, font_size, text_color):
+    return load_font(font_size, bold=True).render(str(value), True, text_color)
 
 
 FONT_TITLE = load_font(46, bold=True)
@@ -266,8 +273,7 @@ class Tile:
         
         # Chỉnh cỡ chữ tự động dựa trên độ dài của số
         font_size = 36 if self.value < 100 else (30 if self.value < 1000 else 22)
-        font = load_font(font_size, bold=True)
-        text_surf = font.render(str(self.value), True, text_color)
+        text_surf = render_tile_text(self.value, font_size, text_color)
         text_rect = text_surf.get_rect(center=(center_x, center_y))
         surface.blit(text_surf, text_rect)
 
