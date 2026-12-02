@@ -5,6 +5,7 @@ import platform
 import pygame
 import random
 import sys
+import urllib.parse
 from supabase_config import SUPABASE_ANON_KEY, SUPABASE_URL
 
 # Khởi tạo Pygame
@@ -88,6 +89,23 @@ window.Python2048Fetch = function* (method, url, apiKey, body) {
     while (result === null) yield;
     yield result;
 }
+window.Python2048PromptNickname = function () {
+    const nickname = window.prompt(
+        "Nh\\u1eadp nickname hi\\u1ec3n th\\u1ecb tr\\u00ean b\\u1ea3ng x\\u1ebfp h\\u1ea1ng:",
+        "Ng\\u01b0\\u1eddi ch\\u01a1i"
+    );
+    return nickname === null ? "" : encodeURIComponent(nickname);
+};
+window.Python2048GetNickname = function () {
+    const nickname = window.localStorage.getItem("python2048_nickname");
+    return nickname === null ? "" : encodeURIComponent(nickname);
+};
+window.Python2048SetNickname = function (encodedNickname) {
+    window.localStorage.setItem(
+        "python2048_nickname",
+        decodeURIComponent(encodedNickname)
+    );
+};
 """
 
 
@@ -130,11 +148,13 @@ async def submit_score_and_load_leaderboard(game):
         game.leaderboard_status = "Chưa cấu hình Supabase."
         return
 
-    nickname = platform.window.localStorage.getItem("python2048_nickname")
+    encoded_nickname = platform.window.Python2048GetNickname()
+    nickname = urllib.parse.unquote(str(encoded_nickname or ""))
     if not nickname:
-        nickname = platform.window.prompt("Nhập nickname hiển thị trên bảng xếp hạng:", "Người chơi")
+        encoded_nickname = platform.window.Python2048PromptNickname()
+        nickname = urllib.parse.unquote(str(encoded_nickname or ""))
     nickname = str(nickname or "").strip()[:20] or "Khách"
-    platform.window.localStorage.setItem("python2048_nickname", nickname)
+    platform.window.Python2048SetNickname(urllib.parse.quote(nickname, safe=""))
 
     game.leaderboard_status = "Đang gửi điểm..."
     base_url = SUPABASE_URL.rstrip("/") + "/rest/v1/leaderboard_scores"
