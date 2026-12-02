@@ -17,7 +17,7 @@ WIDTH, HEIGHT = 520, 620
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("2048")
 clock = pygame.time.Clock()
-FPS = 120
+FPS = 75
 
 # Bảng màu (Classic 2048 Palette)
 COLOR_BG = (250, 248, 239)
@@ -87,7 +87,7 @@ window.Python2048Fetch = function* (method, url, apiKey, body) {
         });
 
     while (result === null) yield;
-    yield result;
+    yield encodeURIComponent(result);
 }
 window.Python2048PromptNickname = function () {
     const savedNickname =
@@ -113,11 +113,11 @@ window.Python2048SetNickname = function (encodedNickname) {
 
 
 async def supabase_request(method, url, body=None):
-    body_text = json.dumps(body, ensure_ascii=False) if body is not None else ""
+    body_text = json.dumps(body, ensure_ascii=True) if body is not None else ""
     response = await platform.jsiter(
         platform.window.Python2048Fetch(method, url, SUPABASE_ANON_KEY, body_text)
     )
-    return json.loads(str(response))
+    return json.loads(urllib.parse.unquote(str(response)))
 
 
 def request_player_nickname():
@@ -280,6 +280,10 @@ class Game2048:
         self.is_animating = False
         self.hint_direction = None
         self.hint_rect = pygame.Rect(0, 0, 0, 0)
+        self.nickname_setup_open = False
+        self.nickname_start_button_rect = pygame.Rect(
+            WIDTH // 2 - 100, HEIGHT // 2 + 52, 200, 54
+        )
         self.leaderboard_button_rect = pygame.Rect(170, 30, 175, 55)
         self.leaderboard_panel_rect = pygame.Rect(0, 0, 0, 0)
         self.leaderboard_close_rect = pygame.Rect(0, 0, 0, 0)
@@ -635,8 +639,51 @@ class Game2048:
             ins_rect = ins_surf.get_rect(center=(WIDTH // 2, HEIGHT - 22))
             screen.blit(ins_surf, ins_rect)
 
-        if self.leaderboard_open:
+        if self.nickname_setup_open:
+            self.draw_nickname_setup()
+        elif self.leaderboard_open:
             self.draw_leaderboard_overlay()
+
+    def draw_nickname_setup(self):
+        overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+        overlay.fill((40, 38, 34, 190))
+        screen.blit(overlay, (0, 0))
+
+        panel_rect = pygame.Rect(36, 170, WIDTH - 72, 280)
+        pygame.draw.rect(screen, COLOR_BG, panel_rect, border_radius=8)
+
+        title_surf = FONT_SCORE_VAL.render("Chào mừng đến 2048!", True, COLOR_TEXT_DARK)
+        title_rect = title_surf.get_rect(center=(WIDTH // 2, panel_rect.top + 52))
+        screen.blit(title_surf, title_rect)
+
+        message_surf = FONT_INSTRUCTION.render(
+            "Nhập nickname để lưu điểm trên", True, COLOR_TEXT_DARK
+        )
+        message_rect = message_surf.get_rect(center=(WIDTH // 2, panel_rect.top + 112))
+        screen.blit(message_surf, message_rect)
+
+        message_surf = FONT_INSTRUCTION.render(
+            "bảng xếp hạng chung.", True, COLOR_TEXT_DARK
+        )
+        message_rect = message_surf.get_rect(center=(WIDTH // 2, panel_rect.top + 140))
+        screen.blit(message_surf, message_rect)
+
+        pygame.draw.rect(
+            screen, COLOR_GRID, self.nickname_start_button_rect, border_radius=6
+        )
+        button_surf = FONT_INSTRUCTION.render("Bắt đầu", True, COLOR_TEXT_LIGHT)
+        screen.blit(
+            button_surf,
+            button_surf.get_rect(center=self.nickname_start_button_rect.center),
+        )
+
+        instruction_surf = FONT_INSTRUCTION.render(
+            "Chạm nút để nhập tên", True, COLOR_TEXT_DARK
+        )
+        instruction_rect = instruction_surf.get_rect(
+            center=(WIDTH // 2, panel_rect.bottom - 20)
+        )
+        screen.blit(instruction_surf, instruction_rect)
 
     def draw_leaderboard_overlay(self):
         overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
@@ -707,11 +754,15 @@ async def main():
     if sys.platform in ("emscripten", "wasi"):
         platform.window.eval(SUPABASE_FETCH_JS)
         if SUPABASE_URL and SUPABASE_ANON_KEY:
-            request_player_nickname()
+            game.nickname_setup_open = True
 
     def open_leaderboard():
         game.leaderboard_open = True
         asyncio.create_task(fetch_leaderboard(game))
+
+    def begin_game():
+        request_player_nickname()
+        game.nickname_setup_open = False
 
     def finish_pointer(pos):
         nonlocal pointer_start
@@ -722,6 +773,14 @@ async def main():
         pointer_start = None
         dx = pos[0] - start[0]
         dy = pos[1] - start[1]
+
+        if game.nickname_setup_open:
+            if (
+                max(abs(dx), abs(dy)) < 35
+                and game.nickname_start_button_rect.collidepoint(pos)
+            ):
+                begin_game()
+            return
 
         if game.leaderboard_open:
             if (
@@ -750,7 +809,7 @@ async def main():
             game.move("DOWN" if dy > 0 else "UP")
 
     while running:
-        delta_time = clock.tick(FPS) / 1200.0
+        delta_time = clock.tick(FPS) / 1000.0
         
         # Xử lý các sự kiện bàn phím/chuột
         for event in pygame.event.get():
@@ -766,7 +825,10 @@ async def main():
             elif event.type == pygame.FINGERUP:
                 finish_pointer((int(event.x * WIDTH), int(event.y * HEIGHT)))
             elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_l and not game.leaderboard_open:
+                if game.nickname_setup_open:
+                    if event.key in (pygame.K_RETURN, pygame.K_SPACE):
+                        begin_game()
+                elif event.key == pygame.K_l and not game.leaderboard_open:
                     open_leaderboard()
                 elif game.leaderboard_open:
                     if event.key in (pygame.K_ESCAPE, pygame.K_l):
