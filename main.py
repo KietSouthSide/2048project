@@ -158,8 +158,6 @@ class Game2048:
         self.game_over = False
         self.is_animating = False
         self.hint_direction = None
-        self.pending_spawn = False
-        self.shuffle_timer = 0.0
         self.hint_rect = pygame.Rect(0, 0, 0, 0)
         self.reset_game()
 
@@ -169,8 +167,6 @@ class Game2048:
         self.game_over = False
         self.is_animating = False
         self.hint_direction = None
-        self.pending_spawn = False
-        self.shuffle_timer = 0.0
         self.spawn_tile()
         self.spawn_tile()
 
@@ -283,28 +279,9 @@ class Game2048:
         if moved:
             self.tiles = new_tiles
             self.is_animating = True
-            self.pending_spawn = True
         else:
             if len(self.tiles) == GRID_SIZE * GRID_SIZE and not self.can_move():
                 self.game_over = True
-
-    def shuffle_tiles(self):
-        positions = [
-            (r, c)
-            for r in range(GRID_SIZE)
-            for c in range(GRID_SIZE)
-        ]
-        destinations = random.sample(positions, len(self.tiles))
-        shuffled_tiles = {}
-
-        for tile, (row, col) in zip(self.tiles.values(), destinations):
-            tile.move_to(row, col)
-            shuffled_tiles[(row, col)] = tile
-
-        self.tiles = shuffled_tiles
-        self.is_animating = True
-        self.pending_spawn = False
-        self.hint_direction = None
 
     def can_move(self):
         for r in range(GRID_SIZE):
@@ -456,11 +433,6 @@ class Game2048:
         return score
 
     def update(self, delta_time):
-        self.shuffle_timer += delta_time
-        if self.shuffle_timer >= 3.0 and not self.game_over and not self.is_animating:
-            self.shuffle_timer = 0.0
-            self.shuffle_tiles()
-
         animating = False
         for tile in list(self.tiles.values()):
             tile.update(delta_time)
@@ -469,12 +441,10 @@ class Game2048:
 
         if self.is_animating and not animating:
             self.is_animating = False
-            if self.pending_spawn:
-                self.pending_spawn = False
-                self.spawn_tile()
-                self.hint_direction = None
-                if len(self.tiles) == GRID_SIZE * GRID_SIZE and not self.can_move():
-                    self.game_over = True
+            self.spawn_tile()
+            self.hint_direction = None
+            if len(self.tiles) == GRID_SIZE * GRID_SIZE and not self.can_move():
+                self.game_over = True
 
     def draw(self):
         self.draw_background()
