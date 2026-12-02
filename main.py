@@ -160,6 +160,7 @@ class Game2048:
         self.hint_direction = None
         self.pending_spawn = False
         self.shuffle_timer = 0.0
+        self.hint_rect = pygame.Rect(0, 0, 0, 0)
         self.reset_game()
 
     def reset_game(self):
@@ -482,14 +483,14 @@ class Game2048:
         for tile in self.tiles.values():
             tile.draw(screen)
 
-        hint_text = "Nhấn H để xem gợi ý"
+        hint_text = "Vuốt để đi • Chạm/H: gợi ý"
         if self.hint_direction:
             arrows = {"UP": "Lên", "DOWN": "Xuống", "LEFT": "Trái", "RIGHT": "Phải"}
             hint_text = "Gợi ý: di chuyển " + arrows[self.hint_direction]
 
         hint_surf = FONT_HINT.render(hint_text, True, COLOR_TEXT_DARK)
-        hint_rect = hint_surf.get_rect(center=(WIDTH // 2, HEIGHT - 36))
-        screen.blit(hint_surf, hint_rect)
+        self.hint_rect = hint_surf.get_rect(center=(WIDTH // 2, HEIGHT - 36))
+        screen.blit(hint_surf, self.hint_rect)
 
         # Trạng thái Game Over (Phủ màn mờ)
         if self.game_over:
@@ -501,7 +502,7 @@ class Game2048:
             over_rect = over_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 30))
             screen.blit(over_surf, over_rect)
 
-            ins_surf = FONT_INSTRUCTION.render("Bấm phím R để chơi lại", True, COLOR_TEXT_DARK)
+            ins_surf = FONT_INSTRUCTION.render("Chạm hoặc nhấn R để chơi lại", True, COLOR_TEXT_DARK)
             ins_rect = ins_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 20))
             screen.blit(ins_surf, ins_rect)
 
@@ -509,6 +510,32 @@ class Game2048:
 async def main():
     game = Game2048()
     running = True
+    pointer_start = None
+
+    def finish_pointer(pos):
+        nonlocal pointer_start
+        if pointer_start is None:
+            return
+
+        start = pointer_start
+        pointer_start = None
+        dx = pos[0] - start[0]
+        dy = pos[1] - start[1]
+
+        if max(abs(dx), abs(dy)) < 35:
+            if game.game_over:
+                game.reset_game()
+            elif game.hint_rect.inflate(24, 16).collidepoint(pos):
+                game.get_hint()
+            return
+
+        if game.game_over:
+            return
+
+        if abs(dx) > abs(dy):
+            game.move("RIGHT" if dx > 0 else "LEFT")
+        else:
+            game.move("DOWN" if dy > 0 else "UP")
 
     while running:
         delta_time = clock.tick(FPS) / 1000.0
@@ -518,6 +545,14 @@ async def main():
             if event.type == pygame.QUIT:
                 running = False
                 
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                pointer_start = event.pos
+            elif event.type == pygame.MOUSEBUTTONUP and event.button == 1:
+                finish_pointer(event.pos)
+            elif event.type == pygame.FINGERDOWN:
+                pointer_start = (int(event.x * WIDTH), int(event.y * HEIGHT))
+            elif event.type == pygame.FINGERUP:
+                finish_pointer((int(event.x * WIDTH), int(event.y * HEIGHT)))
             elif event.type == pygame.KEYDOWN:
                 if game.game_over:
                     if event.key == pygame.K_r:
