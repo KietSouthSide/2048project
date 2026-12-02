@@ -17,7 +17,7 @@ WIDTH, HEIGHT = 520, 620
 screen = pygame.display.set_mode((WIDTH, HEIGHT))
 pygame.display.set_caption("2048")
 clock = pygame.time.Clock()
-FPS = 75
+FPS = 120
 
 # Bảng màu (Classic 2048 Palette)
 COLOR_BG = (250, 248, 239)
@@ -90,9 +90,12 @@ window.Python2048Fetch = function* (method, url, apiKey, body) {
     yield result;
 }
 window.Python2048PromptNickname = function () {
+    const savedNickname =
+        window.localStorage.getItem("python2048_nickname") ||
+        "Ng\\u01b0\\u1eddi ch\\u01a1i";
     const nickname = window.prompt(
         "Nh\\u1eadp nickname hi\\u1ec3n th\\u1ecb tr\\u00ean b\\u1ea3ng x\\u1ebfp h\\u1ea1ng:",
-        "Ng\\u01b0\\u1eddi ch\\u01a1i"
+        savedNickname
     );
     return nickname === null ? "" : encodeURIComponent(nickname);
 };
@@ -115,6 +118,17 @@ async def supabase_request(method, url, body=None):
         platform.window.Python2048Fetch(method, url, SUPABASE_ANON_KEY, body_text)
     )
     return json.loads(str(response))
+
+
+def request_player_nickname():
+    saved_nickname = urllib.parse.unquote(
+        str(platform.window.Python2048GetNickname() or "")
+    )
+    entered_nickname = urllib.parse.unquote(
+        str(platform.window.Python2048PromptNickname() or "")
+    )
+    nickname = entered_nickname.strip()[:20] or saved_nickname.strip()[:20] or "Khách"
+    platform.window.Python2048SetNickname(urllib.parse.quote(nickname, safe=""))
 
 
 async def fetch_leaderboard(game):
@@ -149,12 +163,7 @@ async def submit_score_and_load_leaderboard(game):
         return
 
     encoded_nickname = platform.window.Python2048GetNickname()
-    nickname = urllib.parse.unquote(str(encoded_nickname or ""))
-    if not nickname:
-        encoded_nickname = platform.window.Python2048PromptNickname()
-        nickname = urllib.parse.unquote(str(encoded_nickname or ""))
-    nickname = str(nickname or "").strip()[:20] or "Khách"
-    platform.window.Python2048SetNickname(urllib.parse.quote(nickname, safe=""))
+    nickname = urllib.parse.unquote(str(encoded_nickname or "")).strip()[:20] or "Khách"
 
     game.leaderboard_status = "Đang gửi điểm..."
     base_url = SUPABASE_URL.rstrip("/") + "/rest/v1/leaderboard_scores"
@@ -697,6 +706,8 @@ async def main():
     pointer_start = None
     if sys.platform in ("emscripten", "wasi"):
         platform.window.eval(SUPABASE_FETCH_JS)
+        if SUPABASE_URL and SUPABASE_ANON_KEY:
+            request_player_nickname()
 
     def open_leaderboard():
         game.leaderboard_open = True
@@ -739,7 +750,7 @@ async def main():
             game.move("DOWN" if dy > 0 else "UP")
 
     while running:
-        delta_time = clock.tick(FPS) / 1000.0
+        delta_time = clock.tick(FPS) / 1200.0
         
         # Xử lý các sự kiện bàn phím/chuột
         for event in pygame.event.get():
