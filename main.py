@@ -47,6 +47,8 @@ TILE_SIZE = 90
 GAP = 25
 GRID_PADDING = 8
 GRID_TOP_OFFSET = 110  # Khoảng trống phía trên cho tiêu đề và điểm số
+GRID_BORDER_RADIUS = 20
+CELL_BORDER_RADIUS = 12
 
 FONT_PATH = os.path.join(os.path.dirname(__file__), "assets", "NotoSans.ttf")
 
@@ -269,7 +271,7 @@ class Tile:
         rect_y = center_y - current_h // 2
         
         tile_rect = pygame.Rect(rect_x, rect_y, current_w, current_h)
-        pygame.draw.rect(surface, color, tile_rect, border_radius=6)
+        pygame.draw.rect(surface, color, tile_rect, border_radius=CELL_BORDER_RADIUS)
         
         # Chỉnh cỡ chữ tự động dựa trên độ dài của số
         font_size = 36 if self.value < 100 else (30 if self.value < 1000 else 22)
@@ -355,14 +357,19 @@ class Game2048:
         # Vẽ Nền lưới chính (Grid Container)
         grid_width = TILE_SIZE * GRID_SIZE + GAP * (GRID_SIZE + 1)
         grid_rect = pygame.Rect(GRID_PADDING, GRID_TOP_OFFSET, grid_width, grid_width)
-        pygame.draw.rect(screen, COLOR_GRID, grid_rect, border_radius=6)
+        pygame.draw.rect(screen, COLOR_GRID, grid_rect, border_radius=GRID_BORDER_RADIUS)
         
         # Vẽ các ô trống nền
         for r in range(GRID_SIZE):
             for c in range(GRID_SIZE):
                 x = GRID_PADDING + c * (TILE_SIZE + GAP) + GAP
                 y = GRID_PADDING + r * (TILE_SIZE + GAP) + GAP + GRID_TOP_OFFSET
-                pygame.draw.rect(screen, COLOR_EMPTY_CELL, (x, y, TILE_SIZE, TILE_SIZE), border_radius=6)
+                pygame.draw.rect(
+                    screen,
+                    COLOR_EMPTY_CELL,
+                    (x, y, TILE_SIZE, TILE_SIZE),
+                    border_radius=CELL_BORDER_RADIUS,
+                )
 
     def move(self, direction):
         if self.game_over or self.is_animating:
