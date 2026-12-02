@@ -453,7 +453,7 @@ class Game2048:
         for tile in self.tiles.values():
             tile.draw(screen)
 
-        hint_text = "Vuốt để đi • Chạm/H: gợi ý"
+        hint_text = "Chạm/H: gợi ý"
         if self.hint_direction:
             arrows = {"UP": "Lên", "DOWN": "Xuống", "LEFT": "Trái", "RIGHT": "Phải"}
             hint_text = "Gợi ý: di chuyển " + arrows[self.hint_direction]
