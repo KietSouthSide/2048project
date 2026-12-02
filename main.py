@@ -223,7 +223,7 @@ class Tile:
             abs(self.target_x - self.start_x),
             abs(self.target_y - self.start_y),
         )
-        self.move_duration = max(0.11, min(0.26, distance / 1100))
+        self.move_duration = max(0.07, min(0.16, distance / 1800))
         self.move_elapsed = 0.0
 
     def update(self, delta_time):
