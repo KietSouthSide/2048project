@@ -1,7 +1,11 @@
 import asyncio
+import json
 import os
+import platform
 import pygame
 import random
+import sys
+from supabase_config import SUPABASE_ANON_KEY, SUPABASE_URL
 
 # Khởi tạo Pygame
 pygame.init()
@@ -57,6 +61,82 @@ FONT_SCORE_VAL = load_font(20, bold=True)
 FONT_GAME_OVER = load_font(40, bold=True)
 FONT_INSTRUCTION = load_font(16)
 FONT_HINT = load_font(18, bold=True)
+FONT_LEADERBOARD = load_font(16)
+
+SUPABASE_FETCH_JS = """
+window.Python2048Fetch = function* (method, url, apiKey, body) {
+    let result = null;
+    const headers = { apikey: apiKey, Accept: "application/json" };
+    const options = { method: method, headers: headers };
+    if (body) {
+        headers["Content-Type"] = "application/json";
+        headers["Prefer"] = "return=minimal";
+        options.body = body;
+    }
+
+    fetch(url, options)
+        .then(async response => {
+            result = JSON.stringify({
+                status: response.status,
+                body: await response.text()
+            });
+        })
+        .catch(error => {
+            result = JSON.stringify({ status: 0, body: String(error) });
+        });
+
+    while (result === null) yield;
+    yield result;
+}
+"""
+
+
+async def supabase_request(method, url, body=None):
+    body_text = json.dumps(body, ensure_ascii=False) if body is not None else ""
+    response = await platform.jsiter(
+        platform.window.Python2048Fetch(method, url, SUPABASE_ANON_KEY, body_text)
+    )
+    return json.loads(str(response))
+
+
+async def submit_score_and_load_leaderboard(game):
+    if sys.platform not in ("emscripten", "wasi"):
+        game.leaderboard_status = "Bảng xếp hạng chỉ dùng trên bản web."
+        return
+    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+        game.leaderboard_status = "Chưa cấu hình Supabase."
+        return
+
+    nickname = platform.window.localStorage.getItem("python2048_nickname")
+    if not nickname:
+        nickname = platform.window.prompt("Nhập nickname hiển thị trên bảng xếp hạng:", "Người chơi")
+    nickname = str(nickname or "").strip()[:20] or "Khách"
+    platform.window.localStorage.setItem("python2048_nickname", nickname)
+
+    game.leaderboard_status = "Đang gửi điểm..."
+    base_url = SUPABASE_URL.rstrip("/") + "/rest/v1/leaderboard_scores"
+    result = await supabase_request(
+        "POST",
+        base_url,
+        {"nickname": nickname, "score": game.score},
+    )
+    if not 200 <= result["status"] < 300:
+        game.leaderboard_status = "Không gửi được điểm (HTTP {}).".format(result["status"])
+        print("Supabase submit failed:", result["status"], result["body"])
+        return
+
+    game.leaderboard_status = "Đang tải bảng xếp hạng..."
+    result = await supabase_request(
+        "GET",
+        base_url + "?select=nickname,score&order=score.desc,created_at.asc&limit=10",
+    )
+    if result["status"] != 200:
+        game.leaderboard_status = "Không tải được bảng xếp hạng (HTTP {}).".format(result["status"])
+        print("Supabase leaderboard request failed:", result["status"], result["body"])
+        return
+
+    game.leaderboard_rows = json.loads(result["body"])
+    game.leaderboard_status = ""
 
 
 class Tile:
@@ -159,6 +239,9 @@ class Game2048:
         self.is_animating = False
         self.hint_direction = None
         self.hint_rect = pygame.Rect(0, 0, 0, 0)
+        self.leaderboard_requested = False
+        self.leaderboard_status = ""
+        self.leaderboard_rows = []
         self.reset_game()
 
     def reset_game(self):
@@ -167,6 +250,9 @@ class Game2048:
         self.game_over = False
         self.is_animating = False
         self.hint_direction = None
+        self.leaderboard_requested = False
+        self.leaderboard_status = ""
+        self.leaderboard_rows = []
         self.spawn_tile()
         self.spawn_tile()
 
@@ -453,7 +539,7 @@ class Game2048:
         for tile in self.tiles.values():
             tile.draw(screen)
 
-        hint_text = "Chạm/H: gợi ý"
+        hint_text = "Vuốt để đi • Chạm/H: gợi ý"
         if self.hint_direction:
             arrows = {"UP": "Lên", "DOWN": "Xuống", "LEFT": "Trái", "RIGHT": "Phải"}
             hint_text = "Gợi ý: di chuyển " + arrows[self.hint_direction]
@@ -469,11 +555,31 @@ class Game2048:
             screen.blit(overlay, (0, 0))
 
             over_surf = FONT_GAME_OVER.render("Game Over!", True, COLOR_TEXT_DARK)
-            over_rect = over_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 - 30))
+            over_rect = over_surf.get_rect(center=(WIDTH // 2, 55))
             screen.blit(over_surf, over_rect)
 
+            score_surf = FONT_SCORE_VAL.render("Điểm của bạn: {}".format(self.score), True, COLOR_TEXT_DARK)
+            score_rect = score_surf.get_rect(center=(WIDTH // 2, 95))
+            screen.blit(score_surf, score_rect)
+
+            title_surf = FONT_SCORE_VAL.render("BẢNG XẾP HẠNG TOP 10", True, COLOR_TEXT_DARK)
+            title_rect = title_surf.get_rect(center=(WIDTH // 2, 140))
+            screen.blit(title_surf, title_rect)
+
+            if self.leaderboard_status:
+                status_surf = FONT_INSTRUCTION.render(self.leaderboard_status, True, COLOR_TEXT_DARK)
+                status_rect = status_surf.get_rect(center=(WIDTH // 2, 180))
+                screen.blit(status_surf, status_rect)
+            else:
+                for rank, entry in enumerate(self.leaderboard_rows[:10], start=1):
+                    nickname = str(entry.get("nickname", "Khách"))[:20]
+                    score = entry.get("score", 0)
+                    row_text = "{}. {:<20} {}".format(rank, nickname, score)
+                    row_surf = FONT_LEADERBOARD.render(row_text, True, COLOR_TEXT_DARK)
+                    screen.blit(row_surf, (55, 170 + (rank - 1) * 28))
+
             ins_surf = FONT_INSTRUCTION.render("Chạm hoặc nhấn R để chơi lại", True, COLOR_TEXT_DARK)
-            ins_rect = ins_surf.get_rect(center=(WIDTH // 2, HEIGHT // 2 + 20))
+            ins_rect = ins_surf.get_rect(center=(WIDTH // 2, HEIGHT - 22))
             screen.blit(ins_surf, ins_rect)
 
 
@@ -481,6 +587,8 @@ async def main():
     game = Game2048()
     running = True
     pointer_start = None
+    if sys.platform in ("emscripten", "wasi"):
+        platform.window.eval(SUPABASE_FETCH_JS)
 
     def finish_pointer(pos):
         nonlocal pointer_start
@@ -541,6 +649,10 @@ async def main():
 
         # Cập nhật logic di chuyển / hoạt ảnh
         game.update(delta_time)
+        if game.game_over and not game.leaderboard_requested:
+            game.leaderboard_requested = True
+            game.leaderboard_status = "Đang tải bảng xếp hạng..."
+            asyncio.create_task(submit_score_and_load_leaderboard(game))
         
         # Render hình ảnh ra màn hình
         game.draw()
